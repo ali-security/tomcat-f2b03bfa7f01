@@ -744,13 +744,13 @@ public class TestHttp11InputBuffer extends TomcatBaseTest {
 
         String[] request = new String[2];
         request[0] =
-                "POST /test HTTP/1.1" + CRLF +
-                "Host: localhost:8080" + CRLF +
+                "POST /test HTTP/1.1" + SimpleHttpClient.CRLF +
+                "Host: localhost:8080" + SimpleHttpClient.CRLF +
                 "Content-Length: 12\u0007";
         request[1] =
-                "34" + CRLF +
-                "Connection: close" + CRLF +
-                CRLF;
+                "34" + SimpleHttpClient.CRLF +
+                "Connection: close" + SimpleHttpClient.CRLF +
+                SimpleHttpClient.CRLF;
 
         InvalidClient client = new InvalidClient(request);
 
@@ -765,11 +765,11 @@ public class TestHttp11InputBuffer extends TomcatBaseTest {
 
         String[] request = new String[1];
         request[0] =
-                "POST /test HTTP/1.1" + CRLF +
-                "Host: localhost:8080" + CRLF +
-                "Content-Length: 12\u000734" + CRLF +
-                "Connection: close" + CRLF +
-                CRLF;
+                "POST /test HTTP/1.1" + SimpleHttpClient.CRLF +
+                "Host: localhost:8080" + SimpleHttpClient.CRLF +
+                "Content-Length: 12\u000734" + SimpleHttpClient.CRLF +
+                "Connection: close" + SimpleHttpClient.CRLF +
+                SimpleHttpClient.CRLF;
 
         InvalidClient client = new InvalidClient(request);
 
