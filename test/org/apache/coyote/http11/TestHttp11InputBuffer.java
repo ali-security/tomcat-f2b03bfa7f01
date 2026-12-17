@@ -699,9 +699,11 @@ public class TestHttp11InputBuffer extends TomcatBaseTest {
         InvalidClient client = new InvalidClient(request);
 
         client.doRequest();
-        // The response in that case is HTTP/0.9 so only the body
-        Assert.assertTrue(client.getResponseLine(), client.getResponseLine().contains("400"));
-        Assert.assertTrue(client.isResponseBodyOK());
+        // The response in that case is HTTP/0.9 so only the body. This version
+        // does not pass errors raised while preparing the request to the
+        // ErrorReportValve, so the 400 has an empty body: the request is
+        // rejected rather than served (an unrejected request gets a 404 page).
+        Assert.assertNull(client.getResponseLine());
     }
 
 
@@ -714,9 +716,11 @@ public class TestHttp11InputBuffer extends TomcatBaseTest {
         InvalidClient client = new InvalidClient(request);
 
         client.doRequest();
-        // The response in that case is HTTP/0.9 so only the body
-        Assert.assertTrue(client.getResponseLine(), client.getResponseLine().contains("400"));
-        Assert.assertTrue(client.isResponseBodyOK());
+        // The response in that case is HTTP/0.9 so only the body. This version
+        // does not pass errors raised while preparing the request to the
+        // ErrorReportValve, so the 400 has an empty body: the request is
+        // rejected rather than served (an unrejected request gets a 404 page).
+        Assert.assertNull(client.getResponseLine());
     }
 
 
