@@ -1154,13 +1154,19 @@ public abstract class RealmBase extends LifecycleMBeanBase implements Realm {
      * @return the digest for the specified user
      */
     protected String getDigest(String username, String realmName) {
-        if (hasMessageDigest()) {
-            // Use pre-generated digest
-            return getPassword(username);
+        String password = getPassword(username);
+
+        // Short-cut null password case
+        if (password == null) {
+            return null;
         }
 
-        String digestValue = username + ":" + realmName + ":"
-            + getPassword(username);
+        if (hasMessageDigest()) {
+            // Use pre-generated digest
+            return password;
+        }
+
+        String digestValue = username + ":" + realmName + ":" + password;
 
         byte[] valueBytes = null;
         try {
