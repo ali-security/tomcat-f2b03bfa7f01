@@ -92,6 +92,17 @@ public class TestAbstractProtocol {
 
 
     /**
+     * Direct HTTP/2 connection ({@code upgradeToken == null}): the leftover
+     * input must be copied out of the HTTP/1.1 processor before that processor
+     * is released into the shared pool.
+     */
+    @Test
+    public void testLeftoverInputNotMixedUpOnDirectHttp2Upgrade() throws Exception {
+        doTestLeftoverInputNotMixedUp(false);
+    }
+
+
+    /**
      * HTTP upgrade token present ({@code upgradeToken != null}, e.g. an
      * {@code Upgrade: h2c} request or a Servlet API upgrade): the leftover input
      * must be copied out of the HTTP/1.1 processor before that processor is
@@ -100,6 +111,39 @@ public class TestAbstractProtocol {
     @Test
     public void testLeftoverInputNotMixedUpOnTokenUpgrade() throws Exception {
         doTestLeftoverInputNotMixedUp(true);
+    }
+
+
+    /**
+     * Direct HTTP/2 connection ({@code upgradeToken == null}) when h2c is not
+     * configured: the connection is closed but the HTTP/1.1 processor must
+     * still be released so that it is recycled rather than leaked
+     * (CVE-2020-13934).
+     */
+    @Test
+    public void testProcessorReleasedOnDirectHttp2WithoutH2c() throws Exception {
+        TesterProtocol protocol = new TesterProtocol(false, false);
+        AbstractProtocol.ConnectionHandler<NioChannel> handler =
+                new AbstractProtocol.ConnectionHandler<>(protocol);
+
+        TesterSocketWrapper wrapper = new TesterSocketWrapper(protocol.getTesterEndpoint());
+        TesterSocketWrapper otherWrapper = new TesterSocketWrapper(protocol.getTesterEndpoint());
+
+        TesterHttp11Processor http11Processor = new TesterHttp11Processor(false);
+        wrapper.setCurrentProcessor(http11Processor);
+
+        SocketState state = handler.process(wrapper, SocketEvent.OPEN_READ);
+
+        Assert.assertEquals(SocketState.CLOSED, state);
+        Assert.assertNull("The HTTP/1.1 processor should no longer be associated" +
+                " with the closed connection", wrapper.getCurrentProcessor());
+
+        // The next connection must be served by the recycled HTTP/1.1
+        // processor. The tester protocol refuses to create a new one.
+        handler.process(otherWrapper, SocketEvent.OPEN_READ);
+        Assert.assertSame("The HTTP/1.1 processor was not released to the shared" +
+                " pool after a direct HTTP/2 connection attempt (CVE-2020-13934)",
+                otherWrapper, http11Processor.getLastWrapper());
     }
 
 
@@ -381,18 +425,25 @@ public class TestAbstractProtocol {
         private static final Log log = LogFactory.getLog(TesterProtocol.class);
 
         private final boolean useUpgradeToken;
+        private final boolean h2cConfigured;
         private final NioEndpoint testerEndpoint;
         private AbstractProtocol.ConnectionHandler<NioChannel> handler;
         private SocketWrapperBase<NioChannel> otherWrapper;
         private boolean concurrentConnectionServed = false;
 
         TesterProtocol(boolean useUpgradeToken) {
-            this(useUpgradeToken, new NioEndpoint());
+            this(useUpgradeToken, true);
         }
 
-        private TesterProtocol(boolean useUpgradeToken, NioEndpoint endpoint) {
+        TesterProtocol(boolean useUpgradeToken, boolean h2cConfigured) {
+            this(useUpgradeToken, h2cConfigured, new NioEndpoint());
+        }
+
+        private TesterProtocol(boolean useUpgradeToken, boolean h2cConfigured,
+                NioEndpoint endpoint) {
             super(endpoint);
             this.useUpgradeToken = useUpgradeToken;
+            this.h2cConfigured = h2cConfigured;
             this.testerEndpoint = endpoint;
         }
 
@@ -421,7 +472,7 @@ public class TestAbstractProtocol {
 
         @Override
         protected UpgradeProtocol getUpgradeProtocol(String name) {
-            if (useUpgradeToken || !"h2c".equals(name)) {
+            if (useUpgradeToken || !h2cConfigured || !"h2c".equals(name)) {
                 return null;
             }
             return new TesterUpgradeProtocol();
