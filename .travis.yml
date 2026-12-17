@@ -18,6 +18,13 @@ language: java
 jdk: oraclejdk8
 arch: arm64
 
+# One job per connector: the full suite on all three connectors in a single job
+# exceeds what one Travis job can run in time.
+env:
+  - TEST_NIO=true  TEST_NIO2=false TEST_APR=false
+  - TEST_NIO=false TEST_NIO2=true  TEST_APR=false
+  - TEST_NIO=false TEST_NIO2=false TEST_APR=true
+
 addons:
     apt:
       packages:
@@ -34,13 +41,17 @@ addons:
 install:
     - ARCH=`uname -p`
     - echo $ARCH
-    - JDK_X64="https://github.com/AdoptOpenJDK/openjdk8-binaries/releases/download/jdk8u242-b08/OpenJDK8U-jdk_x64_linux_hotspot_8u242b08.tar.gz"
-    - JDK_ARM64="https://github.com/AdoptOpenJDK/openjdk8-binaries/releases/download/jdk8u232-b09/OpenJDK8U-jdk_aarch64_linux_hotspot_8u232b09.tar.gz"
+    # Temurin 8u362 on both arches: 8u372+ NPEs in its cgroup v2 detection inside containers
+    # (every StandardServer init fails), and 8u381+ adds the GB18030-2022 charset alias that
+    # TestCharsetCache.testAllKnownCharsets does not know.
+    - JDK_X64="https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u362-b09/OpenJDK8U-jdk_x64_linux_hotspot_8u362b09.tar.gz"
+    - JDK_ARM64="https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u362-b09/OpenJDK8U-jdk_aarch64_linux_hotspot_8u362b09.tar.gz"
     - if test "X$ARCH" = "Xaarch64"; then JDK_URL=$JDK_ARM64; else JDK_URL=$JDK_X64; fi
     - wget -q $JDK_URL && tar xzf OpenJDK*.tar.gz
     - mv jdk8* jdk
     - export JAVA_HOME=`pwd`/jdk
-    - wget -q http://mirrors.netix.net/apache/ant/binaries/apache-ant-1.10.7-bin.tar.gz && tar xzf apache-ant-*-bin.tar.gz
+    # mirrors.netix.net no longer carries Ant 1.10.7; archive.apache.org does.
+    - wget -q -c --tries=10 --waitretry=10 --retry-connrefused --timeout=60 https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.7-bin.tar.gz && tar xzf apache-ant-*-bin.tar.gz
     - export ANT_HOME=`pwd`/apache-ant-1.10.7
     - export PATH="$JAVA_HOME/bin:$ANT_HOME/bin:$PATH"
     - java -version
@@ -54,7 +65,9 @@ install:
     - make
     - make install
     - export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HOME/tmp/apr-build/lib"
-    - git clone -q https://github.com/apache/tomcat-native.git $HOME/tmp/tomcat-native
+    # tomcat-native master is 2.x, which dropped the APR connector API; build the 1.2.23
+    # release this Tomcat names in build.properties.default (tomcat-native.version).
+    - git clone -q -b 1.2.23 https://github.com/apache/tomcat-native.git $HOME/tmp/tomcat-native
     - cd $HOME/tmp/tomcat-native/native
     - sh buildconf --with-apr=$HOME/tmp/apr
     - ./configure --with-apr=$HOME/tmp/apr --with-java-home=$JAVA_HOME --with-ssl=yes --prefix=$HOME/tmp/tomcat-native-build
@@ -62,11 +75,18 @@ install:
     - make install
     - cd $CURR_PWD
     - yes | cp build.properties.default build.properties
-    - echo "test.threads=16" >> build.properties
+    # 4 rather than 16 parallel test JVMs: on the arm64 LXD runner 16 JVMs starve the JSSE
+    # handshakes (TestSSLHostConfigCompat, TestWebSocketFrameClientSSL.testBug56032) and
+    # TestVirtualContext into read timeouts.
+    - echo "test.threads=4" >> build.properties
     - echo "test.relaxTiming=true" >> build.properties
     - echo "test.excludePerformance=true" >> build.properties
     - echo "test.openssl.path=/dev/null/openssl" >> build.properties
     - echo "test.apr.loc=$HOME/tmp/tomcat-native-build/lib" >> build.properties
+    - echo "execute.test.nio=$TEST_NIO" >> build.properties
+    - echo "execute.test.nio2=$TEST_NIO2" >> build.properties
+    - echo "execute.test.apr=$TEST_APR" >> build.properties
+    - bash ./.travis/makeTestCerts.sh
 
 
 script:

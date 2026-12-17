@@ -21,3 +21,10 @@
 # much logging on stdout
 
 ant -q test 2>&1 > ant-test.log
+RC=$?
+# Print per-suite results, every skip with its reason, and per-connector totals
+# (ant output went to ant-test.log, so the job log would otherwise have no results).
+python3 .travis/testSummary.py output/build/logs
+SUMMARY_RC=$?
+if [ $RC -eq 0 ]; then RC=$SUMMARY_RC; fi
+exit $RC
