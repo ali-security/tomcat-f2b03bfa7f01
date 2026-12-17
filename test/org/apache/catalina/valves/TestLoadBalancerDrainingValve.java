@@ -178,11 +178,70 @@ public class TestLoadBalancerDrainingValve {
         runValve("DIS", false, true, true, "foo=bar");
     }
 
+    private static final String[] LEADING_SLASHES_VALUES =
+            new String[] { "", "/", "//", "/\\", "\\/", "//\\\\", "\\\\" };
+
+    private static final String[] QUERY_STRINGS = new String[] { null, "foo=bar" };
+
+    @Test
+    public void testLeadingSlashes() throws Exception {
+        for (String leadingSlashes : LEADING_SLASHES_VALUES) {
+            for (String queryString : QUERY_STRINGS) {
+                runValve("ACT", true, true, false, queryString, leadingSlashes + "/test/path", "/test/path");
+                runValve("DIS", true, true, false, queryString, leadingSlashes + "/test/path", "/test/path");
+                runValve("DIS", false, false, false, queryString, leadingSlashes + "/test/path", "/test/path");
+                runValve("DIS", false, true, true, queryString, leadingSlashes + "/test/path", "/test/path");
+            }
+        }
+    }
+
+    @Test
+    public void testRedirectNotProtocolRelative() throws Exception {
+        String[] attackURIs = new String[] { "//evil.com/", "/\\evil.com/", "\\\\evil.com/", "\\/evil.com/" };
+        for (String attackURI : attackURIs) {
+            for (String queryString : QUERY_STRINGS) {
+                runValve("DIS", false, false, false, queryString, attackURI, "/evil.com/");
+            }
+        }
+    }
+
+    @Test
+    public void testSessionPathParameterRemoved() throws Exception {
+        for (String queryString : QUERY_STRINGS) {
+            runValve("DIS", false, false, false, queryString, "/test/path;JSESSIONID=cafebabe", "/test/path");
+            runValve("DIS", false, false, false, queryString, "/test;JSESSIONID=cafebabe/path", "/test/path");
+            runValve("DIS", false, false, false, queryString, "/test;JSESSIONID=cafebabe;foo=bar/path",
+                    "/test;foo=bar/path");
+        }
+    }
+
+    @Test
+    public void testSessionPathParameterRemovedNotProtocolRelative() throws Exception {
+        String[] attackURIs = new String[] { "/;JSESSIONID=cafebabe//evil.com/", "/;JSESSIONID=cafebabe/\\evil.com/",
+                "//;JSESSIONID=cafebabe/evil.com/", "\\;JSESSIONID=cafebabe\\/evil.com/" };
+        for (String attackURI : attackURIs) {
+            for (String queryString : QUERY_STRINGS) {
+                runValve("DIS", false, false, false, queryString, attackURI, "/evil.com/");
+            }
+        }
+    }
+
     private void runValve(String jkActivation,
                           boolean validSessionId,
                           boolean expectInvokeNext,
                           boolean enableIgnore,
                           String queryString) throws Exception {
+        runValve(jkActivation, validSessionId, expectInvokeNext, enableIgnore, queryString, "/test/path",
+                "/test/path");
+    }
+
+    private void runValve(String jkActivation,
+                          boolean validSessionId,
+                          boolean expectInvokeNext,
+                          boolean enableIgnore,
+                          String queryString,
+                          String requestURI,
+                          String expectedLocation) throws Exception {
         IMocksControl control = EasyMock.createControl();
         ServletContext servletContext = control.createMock(ServletContext.class);
         Context ctx = control.createMock(Context.class);
@@ -191,7 +250,6 @@ public class TestLoadBalancerDrainingValve {
 
         String sessionCookieName = "JSESSIONID";
         String sessionId = "cafebabe";
-        String requestURI = "/test/path";
         SessionCookieConfig cookieConfig = new CookieConfig();
         cookieConfig.setDomain("example.com");
         cookieConfig.setName(sessionCookieName);
@@ -241,7 +299,7 @@ public class TestLoadBalancerDrainingValve {
                 // These two lines just mean EasyMock.expect(response.addCookie) but for a void method
                 response.addCookie(expectedCookie);
                 EasyMock.expect(ctx.getSessionCookieName()).andReturn(sessionCookieName); // Indirect call
-                String expectedRequestURI = requestURI;
+                String expectedRequestURI = expectedLocation;
                 if(null != queryString)
                     expectedRequestURI = expectedRequestURI + '?' + queryString;
                 response.setHeader("Location", expectedRequestURI);
